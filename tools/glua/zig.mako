@@ -10,10 +10,41 @@ from glua.types import ArrayDef, FieldDef, TypeDef, UnionDef
 <%def name="generatePush(tp: TypeDef)">
 /// Push a value.
 pub fn push(L: *Lua, value: ${tp.iname}) !void {
-    ## TODO: implement
-    _ = L;
-    _ = value;
-    return Error.GeneralError;
+    const top = L.getTop();
+    errdefer L.setTop(top);
+
+    L.newTable();
+    % for field in tp.allfields:
+        % if isinstance(field, FieldDef):
+            if (comptime @typeInfo(@TypeOf(value.${field.name})) == .optional) {
+                if (value.${field.name}) |actual| {
+                    try ${field.type}.push(L, actual);
+                } else {
+                    L.pushNil();
+                }
+            } else {
+                try ${field.type}.push(L, value.${field.name});
+            }
+            L.setField(-2, "${field.name}");
+        % elif isinstance(field, ArrayDef):
+            % if not field.dynamic:
+                if (comptime @typeInfo(@TypeOf(value.${field.name})) == .optional) {
+                    if (value.${field.name}) |actual| {
+                        try ${field.type}.pushArray(L, actual);
+                    } else {
+                        L.pushNil();
+                    }
+                } else {
+                    try ${field.type}.pushArray(L, value.${field.name});
+                }
+            % else:
+                try ${field.type}.pushArrayList(L, value.${field.name});
+            % endif
+            L.setField(-2, "${field.name}");
+        % elif isinstance(field, UnionDef):
+            <% raise NotImplementedError("unions not implemented") %>
+        % endif
+    % endfor
 }
 </%def>
 
