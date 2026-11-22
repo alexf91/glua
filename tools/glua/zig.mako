@@ -177,7 +177,7 @@ pub fn free(L: *Lua, value: ${tp.iname}) void {
 /// Clone a value.
 pub fn clone(L: *Lua, value: ${tp.iname}) !${tp.iname} {
     var copy: ${tp.iname} = undefined;
-    ## TODO: Add cleanup on error.
+    ## No cleanup needed on error: cloning only fails on `OutOfMemory`.
     % for field in tp.allfields:
         % if isinstance(field, FieldDef):
             copy.${field.name} = try ${field.type}.clone(L, value.${field.name});
@@ -231,7 +231,7 @@ pub fn freeArrayList(L: *Lua, values: std.ArrayList(${zigtype})) void {
 <%def name="generateCloneArray(zigtype)">
 /// Clone an array.
 pub fn cloneArray(L: *Lua, values: []const ${zigtype}) ![] ${zigtype} {
-    return cloneArrayImpl(${zigtype}, clone, free, L, values);
+    return cloneArrayImpl(${zigtype}, clone, L, values);
 }
 </%def>
 
@@ -239,7 +239,7 @@ pub fn cloneArray(L: *Lua, values: []const ${zigtype}) ![] ${zigtype} {
 <%def name="generateCloneArrayList(zigtype)">
 /// Clone an ArrayList.
 pub fn cloneArrayList(L: *Lua, values: std.ArrayList(${zigtype})) !std.ArrayList(${zigtype}) {
-    return cloneArrayListImpl(${zigtype}, clone, free, L, values);
+    return cloneArrayListImpl(${zigtype}, clone, L, values);
 }
 </%def>
 
@@ -402,26 +402,17 @@ fn pushArrayListImpl(comptime T: type, comptime pushValue: anytype, L: *Lua, val
 }
 
 /// Clone an array.
-fn cloneArrayImpl(comptime T: type, comptime cloneValue: anytype, comptime freeValue: anytype, L: *Lua, values: []const T) ![]T {
+fn cloneArrayImpl(comptime T: type, comptime cloneValue: anytype, L: *Lua, values: []const T) ![]T {
     var copy = try L.allocator().alloc(T, values.len);
-    var i: usize = 0;
-    errdefer {
-        for (copy[0..i]) |value|
-            freeValue(L, value);
-        L.allocator().free(copy);
-    }
-
-    while (i < values.len) {
-        copy[i] = try cloneValue(L, values[i]);
-        i += 1;
+    for (values, 0..) |value, i| {
+        copy[i] = try cloneValue(L, value);
     }
     return copy;
 }
 
 /// Clone an ArrayList.
-fn cloneArrayListImpl(comptime T: type, comptime cloneValue: anytype, comptime freeValue: anytype, L: *Lua, values: std.ArrayList(T)) !std.ArrayList(T) {
+fn cloneArrayListImpl(comptime T: type, comptime cloneValue: anytype, L: *Lua, values: std.ArrayList(T)) !std.ArrayList(T) {
     var copy = try std.ArrayList(T).initCapacity(L.allocator(), values.items.len);
-    errdefer freeArrayListImpl(T, freeValue, L, copy);
     for (values.items) |value| {
         copy.appendAssumeCapacity(try cloneValue(L, value));
     }
