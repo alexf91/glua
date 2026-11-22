@@ -700,3 +700,163 @@ test "push_read_ArrayListType" {
     try std.testing.expectEqualStrings("B", read.valueString.items[1]);
     try std.testing.expectEqualStrings("C", read.valueString.items[2]);
 }
+
+test "read_ComplexType" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = try ctx.lua.doString(
+        \\return {
+        \\  baseA = { valueInteger = 42, valueNumber = 42.42, valueString = 'A' },
+        \\  baseB = { valueInteger = 43, valueNumber = 43.43, valueString = 'B' }
+        \\}
+    );
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const value = try glua.ComplexType.read(ctx.lua, -1);
+    defer glua.ComplexType.free(ctx.lua, value);
+    try std.testing.expectEqual(42, value.baseA.valueInteger);
+    try std.testing.expectEqual(42.42, value.baseA.valueNumber);
+    try std.testing.expectEqualStrings("A", value.baseA.valueString);
+    try std.testing.expectEqual(43, value.baseB.valueInteger);
+    try std.testing.expectEqual(43.43, value.baseB.valueNumber);
+    try std.testing.expectEqualStrings("B", value.baseB.valueString);
+}
+
+test "clone_ComplexType" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = try ctx.lua.doString(
+        \\return {
+        \\  baseA = { valueInteger = 42, valueNumber = 42.42, valueString = 'A' },
+        \\  baseB = { valueInteger = 43, valueNumber = 43.43, valueString = 'B' }
+        \\}
+    );
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const value = try glua.ComplexType.read(ctx.lua, -1);
+    defer glua.ComplexType.free(ctx.lua, value);
+
+    const copy = try glua.ComplexType.clone(ctx.lua, value);
+    defer glua.ComplexType.free(ctx.lua, copy);
+    try std.testing.expectEqual(42, copy.baseA.valueInteger);
+    try std.testing.expectEqual(42.42, copy.baseA.valueNumber);
+    try std.testing.expectEqualStrings("A", copy.baseA.valueString);
+    try std.testing.expectEqual(43, copy.baseB.valueInteger);
+    try std.testing.expectEqual(43.43, copy.baseB.valueNumber);
+    try std.testing.expectEqualStrings("B", copy.baseB.valueString);
+}
+
+test "push_read_ComplexType" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    const value: gt.ComplexType = .{
+        .baseA = .{ .valueInteger = 42, .valueNumber = 42.42, .valueString = "A" },
+        .baseB = .{ .valueInteger = 43, .valueNumber = 43.43, .valueString = "B" },
+    };
+    try glua.ComplexType.push(ctx.lua, value);
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const read = try glua.ComplexType.read(ctx.lua, -1);
+    defer glua.ComplexType.free(ctx.lua, read);
+    try std.testing.expectEqual(42, read.baseA.valueInteger);
+    try std.testing.expectEqual(42.42, read.baseA.valueNumber);
+    try std.testing.expectEqualStrings("A", read.baseA.valueString);
+    try std.testing.expectEqual(43, read.baseB.valueInteger);
+    try std.testing.expectEqual(43.43, read.baseB.valueNumber);
+    try std.testing.expectEqualStrings("B", read.baseB.valueString);
+}
+
+test "read_ComplexTypeOpt" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = try ctx.lua.doString(
+        \\return {
+        \\  baseA = { valueInteger = 42, valueNumber = 42.42, valueString = 'A' }
+        \\}
+    );
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const value = try glua.ComplexTypeOpt.read(ctx.lua, -1);
+    defer glua.ComplexTypeOpt.free(ctx.lua, value);
+    try std.testing.expectEqual(42, value.baseA.?.valueInteger);
+    try std.testing.expectEqual(null, value.baseB);
+}
+
+test "clone_ComplexTypeOpt" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    const value: gt.ComplexTypeOpt = .{
+        .baseA = .{ .valueInteger = 42, .valueNumber = 42.42, .valueString = "A" },
+        .baseB = null,
+    };
+    const copy = try glua.ComplexTypeOpt.clone(ctx.lua, value);
+    defer glua.ComplexTypeOpt.free(ctx.lua, copy);
+    try std.testing.expectEqual(42, copy.baseA.?.valueInteger);
+    try std.testing.expectEqual(null, copy.baseB);
+}
+
+test "push_read_ComplexTypeOpt" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    const value: gt.ComplexTypeOpt = .{
+        .baseA = .{ .valueInteger = 42, .valueNumber = 42.42, .valueString = "A" },
+        .baseB = null,
+    };
+    try glua.ComplexTypeOpt.push(ctx.lua, value);
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const read = try glua.ComplexTypeOpt.read(ctx.lua, -1);
+    defer glua.ComplexTypeOpt.free(ctx.lua, read);
+    try std.testing.expectEqual(42, read.baseA.?.valueInteger);
+    try std.testing.expectEqual(null, read.baseB);
+}
+
+test "read_ArrayTypeOpt" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = try ctx.lua.doString("return { valueInteger = {42, 43, 44} }");
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const value = try glua.ArrayTypeOpt.read(ctx.lua, -1);
+    defer glua.ArrayTypeOpt.free(ctx.lua, value);
+    try std.testing.expectEqualSlices(zlua.Integer, &[_]zlua.Integer{ 42, 43, 44 }, value.valueInteger.?);
+    try std.testing.expectEqual(null, value.valueNumber);
+    try std.testing.expectEqual(null, value.valueString);
+}
+
+test "clone_ArrayTypeOpt" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    var ints = [_]zlua.Integer{ 42, 43, 44 };
+    const value: gt.ArrayTypeOpt = .{
+        .valueInteger = &ints,
+        .valueNumber = null,
+        .valueString = null,
+    };
+    const copy = try glua.ArrayTypeOpt.clone(ctx.lua, value);
+    defer glua.ArrayTypeOpt.free(ctx.lua, copy);
+    try std.testing.expectEqualSlices(zlua.Integer, &[_]zlua.Integer{ 42, 43, 44 }, copy.valueInteger.?);
+    try std.testing.expectEqual(null, copy.valueNumber);
+    try std.testing.expectEqual(null, copy.valueString);
+}
+
+test "push_read_ArrayTypeOpt" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    var ints = [_]zlua.Integer{ 42, 43, 44 };
+    const value: gt.ArrayTypeOpt = .{
+        .valueInteger = &ints,
+        .valueNumber = null,
+        .valueString = null,
+    };
+    try glua.ArrayTypeOpt.push(ctx.lua, value);
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const read = try glua.ArrayTypeOpt.read(ctx.lua, -1);
+    defer glua.ArrayTypeOpt.free(ctx.lua, read);
+    try std.testing.expectEqualSlices(zlua.Integer, &[_]zlua.Integer{ 42, 43, 44 }, read.valueInteger.?);
+    try std.testing.expectEqual(null, read.valueNumber);
+    try std.testing.expectEqual(null, read.valueString);
+}

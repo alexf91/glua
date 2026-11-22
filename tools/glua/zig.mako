@@ -110,7 +110,7 @@ pub fn read(L: *Lua, index: i32) !${tp.iname} {
                         value.${field.name} = try ${field.type}.clone(L, defaultValue);
                     }
                 % elif isinstance(field, ArrayDef):
-                    if (comptime @typeInfo(@TypeOf(defaultValue)) == .optional) {
+                    if (comptime @typeInfo(@TypeOf(value.${field.name})) == .optional) {
                         value.${field.name} = null;
                     } else {
                         @compileError("optional glua field not zig-optional");
@@ -180,10 +180,26 @@ pub fn clone(L: *Lua, value: ${tp.iname}) !${tp.iname} {
     ## No cleanup needed on error: cloning only fails on `OutOfMemory`.
     % for field in tp.allfields:
         % if isinstance(field, FieldDef):
-            copy.${field.name} = try ${field.type}.clone(L, value.${field.name});
+            if (comptime @typeInfo(@TypeOf(value.${field.name})) == .optional) {
+                if (value.${field.name}) |actual| {
+                    copy.${field.name} = try ${field.type}.clone(L, actual);
+                } else {
+                    copy.${field.name} = null;
+                }
+            } else {
+                copy.${field.name} = try ${field.type}.clone(L, value.${field.name});
+            }
         % elif isinstance(field, ArrayDef):
             % if not field.dynamic:
-                copy.${field.name} = try ${field.type}.cloneArray(L, value.${field.name});
+                if (comptime @typeInfo(@TypeOf(value.${field.name})) == .optional) {
+                    if (value.${field.name}) |actual| {
+                        copy.${field.name} = try ${field.type}.cloneArray(L, actual);
+                    } else {
+                        copy.${field.name} = null;
+                    }
+                } else {
+                    copy.${field.name} = try ${field.type}.cloneArray(L, value.${field.name});
+                }
             % else:
                 copy.${field.name} = try ${field.type}.cloneArrayList(L, value.${field.name});
             % endif
@@ -261,24 +277,10 @@ pub fn pushArrayList(L: *Lua, values: std.ArrayList(${zigtype})) !void {
 </%def>
 
 <%
-# Setup the mapping from Glua types to internal types.
-TYPEMAP = {
-    "Integer": "zlua.Integer",
-    "Number": "zlua.Number",
-    "String": "*u8",
-    "LuaRef": "i32",
-    "Boolean": "bool"
-}
-
-def temptype(typename : str) -> str:
-    """Map a type to a temporary intermediate type."""
-    return TYPEMAP.get(typename, typename)
-
 # Get the set of headers.
 headers = default_headers.copy()
 for tp in types:
     headers.update(tp.headers)
-    TYPEMAP[tp.name] = tp.iname
 %>
 
 ## Include necessary headers.

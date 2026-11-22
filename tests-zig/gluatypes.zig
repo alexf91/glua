@@ -9,6 +9,16 @@ pub const BaseType = struct {
     valueString: []const u8,
 };
 
+pub const ComplexType = struct {
+    baseA: BaseType,
+    baseB: BaseType,
+};
+
+pub const ComplexTypeOpt = struct {
+    baseA: ?BaseType,
+    baseB: ?BaseType,
+};
+
 pub const OptionalDefaultType = struct {
     valueInteger: ?zlua.Integer = 42,
     valueNumber: ?zlua.Number = 42.42,
@@ -31,6 +41,12 @@ pub const ArrayType = struct {
     valueInteger: []zlua.Integer,
     valueNumber: []zlua.Number,
     valueString: [][]const u8,
+};
+
+pub const ArrayTypeOpt = struct {
+    valueInteger: ?[]zlua.Integer,
+    valueNumber: ?[]zlua.Number,
+    valueString: ?[][]const u8,
 };
 
 pub const ArrayListType = struct {
