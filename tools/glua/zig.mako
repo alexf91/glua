@@ -176,7 +176,7 @@ pub fn pushArray(L: *Lua, values: []const ${zigtype}) !void {
 /// Read an array.
 pub fn readArray(L: *Lua, index: i32) ![]${zigtype} {
     try checkStackIndex(L, index);
-    return readArrayImpl(${zigtype}, read, L, index);
+    return readArrayImpl(${zigtype}, read, free, L, index);
 }
 </%def>
 
@@ -200,7 +200,7 @@ pub fn freeArrayList(L: *Lua, values: std.ArrayList(${zigtype})) void {
 <%def name="generateCloneArray(zigtype)">
 /// Clone an array.
 pub fn cloneArray(L: *Lua, values: []const ${zigtype}) ![] ${zigtype} {
-    return cloneArrayImpl(${zigtype}, clone, L, values);
+    return cloneArrayImpl(${zigtype}, clone, free, L, values);
 }
 </%def>
 
@@ -276,7 +276,7 @@ pub fn checkStackIndex(L: *Lua, index: i32) !void {
 }
 
 /// Read an array.
-fn readArrayImpl(comptime T: type, comptime readValue: anytype, L: *Lua, index: i32) ![]T {
+fn readArrayImpl(comptime T: type, comptime readValue: anytype, comptime freeValue: anytype, L: *Lua, index: i32) ![]T {
     try checkStackIndex(L, index);
     if (L.typeOf(index) != zlua.LuaType.table)
         return Error.TypeError;
@@ -287,9 +287,13 @@ fn readArrayImpl(comptime T: type, comptime readValue: anytype, L: *Lua, index: 
     std.debug.assert(length >= 0);
 
     const values = try L.allocator().alloc(T, @intCast(length));
-    errdefer L.allocator().free(values);
-
     var i: usize = 0;
+    errdefer {
+        for (values[0..i]) |value|
+            freeValue(L, value);
+        L.allocator().free(values);
+    }
+
     while (i < length) {
         _ = L.getIndex(index, @intCast(i + 1));
         values[i] = try readValue(L, -1);
@@ -367,12 +371,15 @@ fn pushArrayListImpl(comptime T: type, comptime pushValue: anytype, L: *Lua, val
 }
 
 /// Clone an array.
-fn cloneArrayImpl(comptime T: type, comptime cloneValue: anytype, L: *Lua, values: []const T) ![]T {
-    var i: usize = 0;
+fn cloneArrayImpl(comptime T: type, comptime cloneValue: anytype, comptime freeValue: anytype, L: *Lua, values: []const T) ![]T {
     var copy = try L.allocator().alloc(T, values.len);
+    var i: usize = 0;
+    errdefer {
+        for (copy[0..i]) |value|
+            freeValue(L, value);
+        L.allocator().free(copy);
+    }
 
-    ## TODO: Add error handling for the loop.
-    ##       Should only happen when we run out of memory.
     while (i < values.len) {
         copy[i] = try cloneValue(L, values[i]);
         i += 1;

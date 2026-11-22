@@ -271,6 +271,17 @@ test "push_read_string_array" {
     try std.testing.expectEqualStrings("CDE", values[2]);
 }
 
+test "read_string_array_type_error" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = try ctx.lua.doString("return {'ABC', 'DEF', 42}");
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+
+    const values = glua.String.readArray(ctx.lua, -1);
+    try std.testing.expectError(Error.TypeError, values);
+}
+
 test "read_BaseType" {
     var ctx = try TestContext.setup();
     defer ctx.teardown();
