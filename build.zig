@@ -2,6 +2,45 @@
 
 const std = @import("std");
 
+/// Options for `addGlua`.
+pub const AddGluaOptions = struct {
+    /// YAML schema files describing the interface.
+    schemas: []const std.Build.LazyPath,
+    /// Modules imported by the generated code. This must include `zlua` and
+    /// every module referenced by the schemas' `headers` mapping.
+    imports: []const std.Build.Module.Import,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.Optimize,
+};
+
+/// Generate glue code from the given schemas and return a module that can be
+/// added to another module with `mod.addImport("glua", glua_module)`.
+///
+/// `glua_dep` is the result of `b.dependency("glua", .{ ... })`.
+pub fn addGlua(
+    b: *std.Build,
+    glua_dep: *std.Build.Dependency,
+    options: AddGluaOptions,
+) *std.Build.Module {
+    // Generate the glue code from the schemas.
+    const generate = b.addSystemCommand(&.{"sh"});
+    generate.addFileArg(glua_dep.path("tools/glua-generate"));
+    generate.addArgs(&.{ "--language", "zig" });
+    for (options.schemas) |schema| generate.addFileArg(schema);
+
+    // Format the generated code.
+    const fmt = b.addSystemCommand(&.{ b.graph.zig_exe, "fmt", "--stdin" });
+    fmt.setStdIn(.{ .lazy_path = generate.captureStdOut(.{}) });
+
+    // Expose the generated code as a module.
+    return b.createModule(.{
+        .root_source_file = fmt.captureStdOut(.{ .basename = "glua.zig" }),
+        .target = options.target,
+        .optimize = options.optimize,
+        .imports = options.imports,
+    });
+}
+
 pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});

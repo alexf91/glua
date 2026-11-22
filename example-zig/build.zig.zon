@@ -1,0 +1,16 @@
+.{
+    .name = .glua_example,
+    .version = "0.0.0",
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .glua = .{
+            .path = "..",
+        },
+        .zlua = .{
+            .url = "git+https://github.com/natecraddock/ziglua#8b2c14e0f9f89a9407dd7dd91752c7d8fd03cb62",
+            .hash = "zlua-0.1.0-hGRpC8yYBQAtI5hy60lb1vK9Tc7s-Ouu0aMFe2Kdc3_s",
+        },
+    },
+    .paths = .{""},
+    .fingerprint = 0x592f39a7b681fa5b,
+}

@@ -1,0 +1,12 @@
+---
+name: Foo
+iname: gt.Foo
+headers:
+    gt: gluatypes
+fields:
+    - name: fooInt
+      type: Integer
+    - name: fooNumber
+      type: Number
+    - name: fooString
+      type: String
