@@ -110,6 +110,9 @@ pub fn read(L: *Lua, index: i32) !${tp.iname} {
                         value.${field.name} = try ${field.type}.clone(L, defaultValue);
                     }
                 % elif isinstance(field, ArrayDef):
+                    ## Optional arrays default to null; defaults are not
+                    ## supported because Zig cannot express a mutable-slice
+                    ## struct field default.
                     if (comptime @typeInfo(@TypeOf(value.${field.name})) == .optional) {
                         value.${field.name} = null;
                     } else {
