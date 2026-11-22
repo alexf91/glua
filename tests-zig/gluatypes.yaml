@@ -72,3 +72,19 @@ arrays:
       type: Integer
     - name: valueNumber
       type: Number
+---
+# Struct with array lists.
+name: ArrayListType
+iname: gt.ArrayListType
+headers:
+    gt: ../gluatypes.zig
+arrays:
+    - name: valueString
+      type: String
+      dynamic: true
+    - name: valueInteger
+      type: Integer
+      dynamic: true
+    - name: valueNumber
+      type: Number
+      dynamic: true

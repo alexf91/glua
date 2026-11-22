@@ -10,7 +10,7 @@ from glua.types import ArrayDef, FieldDef, TypeDef, UnionDef
 <%def name="generatePush(tp: TypeDef)">
 /// Push a value.
 pub fn push(L: *Lua, value: ${tp.iname}) !void {
-    // TODO: implement
+    ## TODO: implement
     _ = L;
     _ = value;
     return Error.GeneralError;
@@ -46,12 +46,16 @@ pub fn read(L: *Lua, index: i32) !${tp.iname} {
         % endfor
         % for field in tp.arrays:
             if (initialized.${field.name}) {
-                if (comptime @typeInfo(@TypeOf(value.${field.name})) == .optional) {
-                    if (value.${field.name}) |actual|
-                        ${field.type}.freeArray(L, actual);
-                } else {
-                    ${field.type}.freeArray(L, value.${field.name});
-                }
+                % if field.dynamic:
+                    ${field.type}.freeArrayList(L, value.${field.name});
+                % else:
+                    if (comptime @typeInfo(@TypeOf(value.${field.name})) == .optional) {
+                        if (value.${field.name}) |actual|
+                            ${field.type}.freeArray(L, actual);
+                    } else {
+                        ${field.type}.freeArray(L, value.${field.name});
+                    }
+                % endif
             }
         % endfor
         % for field in tp.unions:
@@ -75,13 +79,10 @@ pub fn read(L: *Lua, index: i32) !${tp.iname} {
                         value.${field.name} = try ${field.type}.clone(L, defaultValue);
                     }
                 % elif isinstance(field, ArrayDef):
-                    const defaultValue = defaultFieldValue(${tp.iname}, "${field.name}");
                     if (comptime @typeInfo(@TypeOf(defaultValue)) == .optional) {
                         value.${field.name} = null;
-                        if (defaultValue) |actual|
-                            value.${field.name} = try ${field.type}.cloneArray(L, actual);
                     } else {
-                        value.${field.name} = try ${field.type}.cloneArray(L, defaultValue);
+                        @compileError("optional glua field not zig-optional");
                     }
                 % elif isinstance(field, UnionDef):
                     <% raise NotImplementedError("unions not implemented") %>
@@ -98,7 +99,7 @@ pub fn read(L: *Lua, index: i32) !${tp.iname} {
                 % if not field.dynamic:
                     value.${field.name} = try ${field.type}.readArray(L, -1);
                 % else:
-                    <% raise NotImplementedError("dynamic fields not implemented") %>
+                    value.${field.name} = try ${field.type}.readArrayList(L, -1);
                 % endif
                 initialized.${field.name} = true;
             % elif isinstance(field, UnionDef):
@@ -124,12 +125,16 @@ pub fn free(L: *Lua, value: ${tp.iname}) void {
                 ${field.type}.free(L, value.${field.name});
             }
         % elif isinstance(field, ArrayDef):
-            if (comptime @typeInfo(@TypeOf(value.${field.name})) == .optional) {
-                if (value.${field.name}) |actual|
-                    ${field.type}.freeArray(L, actual);
-            } else {
-                ${field.type}.freeArray(L, value.${field.name});
-            }
+            % if field.dynamic:
+                ${field.type}.freeArrayList(L, value.${field.name});
+            % else:
+                if (comptime @typeInfo(@TypeOf(value.${field.name})) == .optional) {
+                    if (value.${field.name}) |actual|
+                        ${field.type}.freeArray(L, actual);
+                } else {
+                    ${field.type}.freeArray(L, value.${field.name});
+                }
+            % endif
         % elif isinstance(field, UnionDef):
         % endif
     % endfor
@@ -141,7 +146,7 @@ pub fn free(L: *Lua, value: ${tp.iname}) void {
 /// Clone a value.
 pub fn clone(L: *Lua, value: ${tp.iname}) !${tp.iname} {
     var copy: ${tp.iname} = undefined;
-    // TODO: Add cleanup on error.
+    ## TODO: Add cleanup on error.
     % for field in tp.allfields:
         % if isinstance(field, FieldDef):
             copy.${field.name} = try ${field.type}.clone(L, value.${field.name});
@@ -149,7 +154,7 @@ pub fn clone(L: *Lua, value: ${tp.iname}) !${tp.iname} {
             % if not field.dynamic:
                 copy.${field.name} = try ${field.type}.cloneArray(L, value.${field.name});
             % else:
-                <% raise NotImplementedError("dynamic fields not implemented") %>
+                copy.${field.name} = try ${field.type}.cloneArrayList(L, value.${field.name});
             % endif
         % elif isinstance(field, UnionDef):
         % endif
@@ -183,11 +188,44 @@ pub fn freeArray(L: *Lua, values: []${zigtype}) void {
 }
 </%def>
 
+## Generate a freeArrayList function.
+<%def name="generateFreeArrayList(zigtype)">
+/// Free an ArrayList.
+pub fn freeArrayList(L: *Lua, values: std.ArrayList(${zigtype})) void {
+    return freeArrayListImpl(${zigtype}, free, L, values);
+}
+</%def>
+
 ## Generate a cloneArray function.
 <%def name="generateCloneArray(zigtype)">
 /// Clone an array.
 pub fn cloneArray(L: *Lua, values: []const ${zigtype}) ![] ${zigtype} {
     return cloneArrayImpl(${zigtype}, clone, L, values);
+}
+</%def>
+
+## Generate a cloneArrayList function.
+<%def name="generateCloneArrayList(zigtype)">
+/// Clone an ArrayList.
+pub fn cloneArrayList(L: *Lua, values: std.ArrayList(${zigtype})) !std.ArrayList(${zigtype}) {
+    return cloneArrayListImpl(${zigtype}, clone, free, L, values);
+}
+</%def>
+
+## Generate a readArrayList function.
+<%def name="generateReadArrayList(zigtype)">
+/// Read an ArrayList.
+pub fn readArrayList(L: *Lua, index: i32) !std.ArrayList(${zigtype}) {
+    try checkStackIndex(L, index);
+    return readArrayListImpl(${zigtype}, read, free, L, index);
+}
+</%def>
+
+## Generate a pushArrayList function.
+<%def name="generatePushArrayList(zigtype)">
+/// Push an ArrayList.
+pub fn pushArrayList(L: *Lua, values: std.ArrayList(${zigtype})) !void {
+    return pushArrayListImpl(${zigtype}, push, L, values);
 }
 </%def>
 
@@ -210,7 +248,6 @@ headers = default_headers.copy()
 for tp in types:
     headers.update(tp.headers)
     TYPEMAP[tp.name] = tp.iname
-import sys
 %>
 
 ## Include necessary headers.
@@ -262,14 +299,49 @@ fn readArrayImpl(comptime T: type, comptime readValue: anytype, L: *Lua, index: 
     return values;
 }
 
-/// Free an array.
-fn freeArrayImpl(comptime T: type, comptime freeValue: anytype, L: *Lua, values: []T) void {
+/// Read an ArrayList.
+fn readArrayListImpl(comptime T: type, comptime readValue: anytype, comptime freeValue: anytype, L: *Lua, index: i32) !std.ArrayList(T) {
+    try checkStackIndex(L, index);
+    if (L.typeOf(index) != zlua.LuaType.table)
+        return Error.TypeError;
+
+    L.len(index);
+    const length = try L.toInteger(-1);
+    L.pop(1);
+    std.debug.assert(length >= 0);
+
+    var values = try std.ArrayList(T).initCapacity(L.allocator(), @intCast(length));
+    errdefer freeArrayListImpl(T, freeValue, L, values);
+
     var i: usize = 0;
-    for (values) |value| {
-        freeValue(L, value);
+    while (i < length) {
+        _ = L.getIndex(index, @intCast(i + 1));
+        const value = readValue(L, -1) catch |err| {
+            L.pop(1);
+            return err;
+        };
+        L.pop(1);
+        values.appendAssumeCapacity(value);
         i += 1;
     }
+    return values;
+}
+
+/// Free an array.
+fn freeArrayImpl(comptime T: type, comptime freeValue: anytype, L: *Lua, values: []T) void {
+    for (values) |value| {
+        freeValue(L, value);
+    }
     L.allocator().free(values);
+}
+
+/// Free an ArrayList.
+fn freeArrayListImpl(comptime T: type, comptime freeValue: anytype, L: *Lua, values: std.ArrayList(T)) void {
+    for (values.items) |value| {
+        freeValue(L, value);
+    }
+    var list = values;
+    list.deinit(L.allocator());
 }
 
 /// Push an array.
@@ -284,16 +356,36 @@ fn pushArrayImpl(comptime T: type, comptime pushValue: anytype, L: *Lua, values:
     }
 }
 
+/// Push an ArrayList.
+fn pushArrayListImpl(comptime T: type, comptime pushValue: anytype, L: *Lua, values: std.ArrayList(T)) !void {
+    L.newTable();
+    for (values.items, 0..) |value, i| {
+        try pushValue(L, value);
+        errdefer L.pop(1);
+        L.setIndex(-2, @intCast(i + 1));
+    }
+}
+
 /// Clone an array.
 fn cloneArrayImpl(comptime T: type, comptime cloneValue: anytype, L: *Lua, values: []const T) ![]T {
     var i: usize = 0;
     var copy = try L.allocator().alloc(T, values.len);
 
-    // TODO: Add error handling for the loop.
-    //       Should only happen when we run out of memory.
+    ## TODO: Add error handling for the loop.
+    ##       Should only happen when we run out of memory.
     while (i < values.len) {
         copy[i] = try cloneValue(L, values[i]);
         i += 1;
+    }
+    return copy;
+}
+
+/// Clone an ArrayList.
+fn cloneArrayListImpl(comptime T: type, comptime cloneValue: anytype, comptime freeValue: anytype, L: *Lua, values: std.ArrayList(T)) !std.ArrayList(T) {
+    var copy = try std.ArrayList(T).initCapacity(L.allocator(), values.items.len);
+    errdefer freeArrayListImpl(T, freeValue, L, copy);
+    for (values.items) |value| {
+        copy.appendAssumeCapacity(try cloneValue(L, value));
     }
     return copy;
 }
@@ -338,6 +430,10 @@ pub const Integer = struct {
     ${generatePushArray("zlua.Integer")}
     ${generateFreeArray("zlua.Integer")}
     ${generateCloneArray("zlua.Integer")}
+    ${generateReadArrayList("zlua.Integer")}
+    ${generatePushArrayList("zlua.Integer")}
+    ${generateFreeArrayList("zlua.Integer")}
+    ${generateCloneArrayList("zlua.Integer")}
 };
 
 pub const Number = struct {
@@ -370,6 +466,10 @@ pub const Number = struct {
     ${generatePushArray("zlua.Number")}
     ${generateFreeArray("zlua.Number")}
     ${generateCloneArray("zlua.Number")}
+    ${generateReadArrayList("zlua.Number")}
+    ${generatePushArrayList("zlua.Number")}
+    ${generateFreeArrayList("zlua.Number")}
+    ${generateCloneArrayList("zlua.Number")}
 };
 
 pub const String = struct {
@@ -405,6 +505,10 @@ pub const String = struct {
     ${generatePushArray("[]const u8")}
     ${generateFreeArray("[]const u8")}
     ${generateCloneArray("[]const u8")}
+    ${generateReadArrayList("[]const u8")}
+    ${generatePushArrayList("[]const u8")}
+    ${generateFreeArrayList("[]const u8")}
+    ${generateCloneArrayList("[]const u8")}
 };
 
 ## Generate functions for compound types.
@@ -418,5 +522,9 @@ pub const ${tp.name} = struct {
     ${generatePushArray(tp.iname)}
     ${generateFreeArray(tp.iname)}
     ${generateCloneArray(tp.iname)}
+    ${generateReadArrayList(tp.iname)}
+    ${generatePushArrayList(tp.iname)}
+    ${generateFreeArrayList(tp.iname)}
+    ${generateCloneArrayList(tp.iname)}
 };
 % endfor

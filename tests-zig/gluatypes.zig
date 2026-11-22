@@ -32,3 +32,9 @@ pub const ArrayType = struct {
     valueNumber: []zlua.Number,
     valueString: [][]const u8,
 };
+
+pub const ArrayListType = struct {
+    valueInteger: std.ArrayList(zlua.Integer),
+    valueNumber: std.ArrayList(zlua.Number),
+    valueString: std.ArrayList([]const u8),
+};

@@ -440,3 +440,125 @@ test "read_DefaultType" {
     try std.testing.expectEqual(42.42, value.valueNumber);
     try std.testing.expectEqualStrings("ABC", value.valueString);
 }
+
+test "read_ArrayListType" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = try ctx.lua.doString(
+        \\return {
+        \\  valueInteger = {42, 43, 44},
+        \\  valueNumber = {42.42, 43.43, 44.44},
+        \\  valueString = {'A', 'B', 'C'}
+        \\}
+    );
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const value = try glua.ArrayListType.read(ctx.lua, -1);
+    defer glua.ArrayListType.free(ctx.lua, value);
+    try std.testing.expectEqualSlices(zlua.Integer, &[_]zlua.Integer{ 42, 43, 44 }, value.valueInteger.items);
+    try std.testing.expectEqualSlices(zlua.Number, &[_]zlua.Number{ 42.42, 43.43, 44.44 }, value.valueNumber.items);
+    try std.testing.expectEqual(3, value.valueString.items.len);
+    try std.testing.expectEqualStrings("A", value.valueString.items[0]);
+    try std.testing.expectEqualStrings("B", value.valueString.items[1]);
+    try std.testing.expectEqualStrings("C", value.valueString.items[2]);
+}
+
+test "read_ArrayListType_type_error" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = ctx.lua.pushInteger(42);
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const value = glua.ArrayListType.read(ctx.lua, -1);
+    try std.testing.expectError(Error.TypeError, value);
+}
+
+test "read_ArrayListType_nil_error" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = try ctx.lua.doString("return {}");
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const value = glua.ArrayListType.read(ctx.lua, -1);
+    try std.testing.expectError(Error.NilError, value);
+}
+
+test "clone_ArrayListType" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = try ctx.lua.doString(
+        \\return {
+        \\  valueInteger = {42, 43, 44},
+        \\  valueNumber = {42.42, 43.43, 44.44},
+        \\  valueString = {'A', 'B', 'C'}
+        \\}
+    );
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const value = try glua.ArrayListType.read(ctx.lua, -1);
+    defer glua.ArrayListType.free(ctx.lua, value);
+
+    const copy = try glua.ArrayListType.clone(ctx.lua, value);
+    defer glua.ArrayListType.free(ctx.lua, copy);
+
+    try std.testing.expectEqualSlices(zlua.Integer, &[_]zlua.Integer{ 42, 43, 44 }, copy.valueInteger.items);
+    try std.testing.expectEqualSlices(zlua.Number, &[_]zlua.Number{ 42.42, 43.43, 44.44 }, copy.valueNumber.items);
+    try std.testing.expectEqual(3, copy.valueString.items.len);
+    try std.testing.expectEqualStrings("A", copy.valueString.items[0]);
+    try std.testing.expectEqualStrings("B", copy.valueString.items[1]);
+    try std.testing.expectEqualStrings("C", copy.valueString.items[2]);
+}
+
+test "read_integer_arraylist" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = try ctx.lua.doString("return {0, 1, 2, 3}");
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const values = try glua.Integer.readArrayList(ctx.lua, -1);
+    defer glua.Integer.freeArrayList(ctx.lua, values);
+    try std.testing.expectEqualSlices(zlua.Integer, &[_]zlua.Integer{ 0, 1, 2, 3 }, values.items);
+}
+
+test "read_integer_arraylist_type_error" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = try ctx.lua.doString("return {0, 1, 2, '3'}");
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const values = glua.Integer.readArrayList(ctx.lua, -1);
+    try std.testing.expectError(Error.TypeError, values);
+}
+
+test "push_read_integer_arraylist" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    var list = std.ArrayList(zlua.Integer).empty;
+    defer list.deinit(ctx.allocator);
+    try list.appendSlice(ctx.allocator, &[_]zlua.Integer{ 0, 1, 2, 3 });
+
+    try glua.Integer.pushArrayList(ctx.lua, list);
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const values = try glua.Integer.readArrayList(ctx.lua, -1);
+    defer glua.Integer.freeArrayList(ctx.lua, values);
+    try std.testing.expectEqualSlices(zlua.Integer, &[_]zlua.Integer{ 0, 1, 2, 3 }, values.items);
+}
+
+test "push_read_string_arraylist" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    var list = std.ArrayList([]const u8).empty;
+    defer list.deinit(ctx.allocator);
+    try list.appendSlice(ctx.allocator, &[_][]const u8{ "ABC", "BCD", "CDE" });
+
+    try glua.String.pushArrayList(ctx.lua, list);
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const values = try glua.String.readArrayList(ctx.lua, -1);
+    defer glua.String.freeArrayList(ctx.lua, values);
+    try std.testing.expectEqual(3, values.items.len);
+    try std.testing.expectEqualStrings("ABC", values.items[0]);
+    try std.testing.expectEqualStrings("BCD", values.items[1]);
+    try std.testing.expectEqualStrings("CDE", values.items[2]);
+}
