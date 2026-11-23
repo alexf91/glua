@@ -133,6 +133,9 @@ pub fn build(b: *std.Build) !void {
         },
         .target = target,
         .optimize = optimize,
+        // Write the generated code to a real file (gitignored) so that the
+        // language server can index it for autocomplete.
+        .output = "glua.zig",
     });
 
     // Add `glua_mod` to your own module.
@@ -145,6 +148,11 @@ pub fn build(b: *std.Build) !void {
     // ...
 }
 ```
+
+The `output` option is optional. When it is omitted, the generated code is
+only kept in the build cache, which the language server cannot index — so
+`glua.Foo` and friends will not autocomplete. Set `output` to a path (relative
+to the build root) and add it to `.gitignore` to get autocomplete.
 
 ### Using the generated code
 

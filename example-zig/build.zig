@@ -35,6 +35,7 @@ pub fn build(b: *std.Build) !void {
         },
         .target = target,
         .optimize = optimize,
+        .output = "glua.zig",
     });
 
     const exe_mod = b.createModule(.{

@@ -11,7 +11,20 @@ pub const AddGluaOptions = struct {
     imports: []const std.Build.Module.Import,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.Optimize,
+    /// Optional path, relative to the build root, to write the generated code
+    /// to. When set, the code is written to a real file that the language
+    /// server can index for autocomplete. When null, the code is generated
+    /// in memory instead.
+    output: ?[]const u8 = null,
 };
+
+fn schemaPath(b: *std.Build, lazy: std.Build.LazyPath) []const u8 {
+    return switch (lazy) {
+        .src_path => |sp| b.pathJoin(&.{ sp.sub_path }),
+        .cwd_relative => |p| b.pathJoin(&.{p}),
+        else => @panic("glua.addGlua: schemas must be source paths (b.path(...))"),
+    };
+}
 
 /// Generate glue code from the given schemas and return a module that can be
 /// added to another module with `mod.addImport("glua", glua_module)`.
@@ -22,6 +35,45 @@ pub fn addGlua(
     glua_dep: *std.Build.Dependency,
     options: AddGluaOptions,
 ) *std.Build.Module {
+    if (options.output) |output| {
+        // Write the generated code to a real file so that the language server
+        // can index it.
+        const generator = glua_dep.builder.root.joinString(
+            b.allocator,
+            "tools/glua-generate",
+        ) catch @panic("OOM");
+        const outdir = std.fs.path.dirname(output) orelse ".";
+
+        var schema_args: []const u8 = "";
+        for (options.schemas) |schema| {
+            const path = schemaPath(b, schema);
+            schema_args = if (schema_args.len == 0) path else b.fmt("{s} {s}", .{ schema_args, path });
+        }
+
+        const command = b.fmt(
+            "mkdir -p {s} && {s} --language zig {s} | {s} fmt --stdin > {s}",
+            .{ outdir, generator, schema_args, b.graph.zig_exe, output },
+        );
+
+        const generate = b.addSystemCommand(&.{ "sh", "-c", command });
+        generate.has_side_effects = true;
+        const cache_output = generate.addOutputFileArg(output);
+
+        const module = b.createModule(.{
+            .root_source_file = b.path(output),
+            .target = options.target,
+            .optimize = options.optimize,
+            .imports = options.imports,
+        });
+
+        // Add a dependency on the generation step so that it runs before the
+        // generated file is compiled. The cache output is never imported.
+        const cache_module = b.createModule(.{ .root_source_file = cache_output });
+        module.addImport("@glua_generated", cache_module);
+
+        return module;
+    }
+
     // Generate the glue code from the schemas.
     const generate = b.addSystemCommand(&.{"sh"});
     generate.addFileArg(glua_dep.path("tools/glua-generate"));
