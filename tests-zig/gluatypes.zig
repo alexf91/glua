@@ -56,3 +56,7 @@ pub const ArrayListType = struct {
 };
 
 pub const EmptyType = struct {};
+
+pub const LuaRefType = struct {
+    value: i32,
+};

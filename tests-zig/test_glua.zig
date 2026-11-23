@@ -900,3 +900,98 @@ test "clone_EmptyType" {
     const copy = try glua.EmptyType.clone(ctx.lua, value);
     defer glua.EmptyType.free(ctx.lua, copy);
 }
+
+test "push_luaref_nil" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    try glua.LuaRef.push(ctx.lua, zlua.ref_nil);
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    try std.testing.expect(ctx.lua.isNil(-1));
+}
+
+test "push_luaref_noref" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    try std.testing.expectError(Error.RefError, glua.LuaRef.push(ctx.lua, zlua.no_ref));
+}
+
+test "push_luaref_invalid" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    try std.testing.expectError(Error.RefError, glua.LuaRef.push(ctx.lua, 424242));
+}
+
+test "read_push_luaref" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = ctx.lua.pushInteger(42);
+    const ref = try glua.LuaRef.read(ctx.lua, -1);
+    defer glua.LuaRef.free(ctx.lua, ref);
+
+    try glua.LuaRef.push(ctx.lua, ref);
+    try std.testing.expectEqual(42, try ctx.lua.toInteger(-1));
+}
+
+test "clone_luaref" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = ctx.lua.pushInteger(42);
+    const ref = try glua.LuaRef.read(ctx.lua, -1);
+    defer glua.LuaRef.free(ctx.lua, ref);
+
+    const copy = try glua.LuaRef.clone(ctx.lua, ref);
+    defer glua.LuaRef.free(ctx.lua, copy);
+
+    try glua.LuaRef.push(ctx.lua, copy);
+    try std.testing.expectEqual(42, try ctx.lua.toInteger(-1));
+}
+
+test "read_LuaRefType" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = try ctx.lua.doString("return { value = 42 }");
+    const value = try glua.LuaRefType.read(ctx.lua, -1);
+    defer glua.LuaRefType.free(ctx.lua, value);
+
+    try glua.LuaRef.push(ctx.lua, value.value);
+    try std.testing.expectEqual(42, try ctx.lua.toInteger(-1));
+}
+
+test "clone_LuaRefType" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = try ctx.lua.doString("return { value = 42 }");
+    const value = try glua.LuaRefType.read(ctx.lua, -1);
+    defer glua.LuaRefType.free(ctx.lua, value);
+
+    const copy = try glua.LuaRefType.clone(ctx.lua, value);
+    defer glua.LuaRefType.free(ctx.lua, copy);
+
+    try glua.LuaRef.push(ctx.lua, copy.value);
+    try std.testing.expectEqual(42, try ctx.lua.toInteger(-1));
+}
+
+test "push_read_LuaRefType" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = ctx.lua.pushInteger(42);
+    const ref = try glua.LuaRef.read(ctx.lua, -1);
+    defer glua.LuaRef.free(ctx.lua, ref);
+
+    const value: gt.LuaRefType = .{ .value = ref };
+    try glua.LuaRefType.push(ctx.lua, value);
+
+    const read = try glua.LuaRefType.read(ctx.lua, -1);
+    defer glua.LuaRefType.free(ctx.lua, read);
+
+    try glua.LuaRef.push(ctx.lua, read.value);
+    try std.testing.expectEqual(42, try ctx.lua.toInteger(-1));
+}

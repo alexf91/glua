@@ -563,6 +563,66 @@ pub const String = struct {
     ${generateCloneArrayList("[]const u8")}
 };
 
+/// A reference to an arbitrary Lua value, kept alive in the Lua registry.
+///
+/// A `LuaRef` is an integer handle returned by `luaL_ref()`. Unlike the typed
+/// fields, it may refer to *any* Lua value (number, string, table, function,
+/// userdata, ...), so `read` performs no type checking. This is useful for
+/// stashing values that do not fit a typed field, such as functions or
+/// userdata.
+///
+/// Ownership:
+/// * `read` and `clone` each create a new reference that must be released
+///   with `free`, otherwise the value stays in the registry until the Lua
+///   state is destroyed.
+/// * `push` pushes the referenced value without consuming the reference.
+///
+/// Two references are special:
+/// * `zlua.no_ref` means "no reference". `push` fails with `Error.RefError`;
+///   `free` silently does nothing.
+/// * `zlua.ref_nil` is the single shared reference to nil. `read` of a nil
+///   value returns it, and `clone` returns it unchanged.
+pub const LuaRef = struct {
+    /// Push the referenced value onto the stack.
+    pub fn push(L: *Lua, value: i32) !void {
+        if (value == zlua.no_ref)
+            return Error.RefError;
+        const valueType = L.getIndex(zlua.registry_index, value);
+        if (valueType == zlua.LuaType.nil and value != zlua.ref_nil) {
+            L.pop(1);
+            return Error.RefError;
+        }
+    }
+
+    /// Read an arbitrary value from the stack index `index` and create a
+    /// reference to it.
+    pub fn read(L: *Lua, index: i32) !i32 {
+        try checkStackIndex(L, index);
+        L.pushValue(index);
+        return L.ref(zlua.registry_index);
+    }
+
+    /// Free a value.
+    pub fn free(L: *Lua, value: i32) void {
+        L.unref(zlua.registry_index, value);
+    }
+
+    /// Clone a reference by creating a new reference to the same value.
+    pub fn clone(L: *Lua, value: i32) !i32 {
+        try push(L, value);
+        return L.ref(zlua.registry_index);
+    }
+
+    ${generateReadArray("i32")}
+    ${generatePushArray("i32")}
+    ${generateFreeArray("i32")}
+    ${generateCloneArray("i32")}
+    ${generateReadArrayList("i32")}
+    ${generatePushArrayList("i32")}
+    ${generateFreeArrayList("i32")}
+    ${generateCloneArrayList("i32")}
+};
+
 ## Generate functions for compound types.
 % for tp in types:
 pub const ${tp.name} = struct {

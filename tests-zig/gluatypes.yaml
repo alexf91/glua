@@ -134,3 +134,12 @@ name: EmptyType
 iname: gt.EmptyType
 headers:
     gt: ../gluatypes.zig
+---
+# Struct with a Lua reference.
+name: LuaRefType
+iname: gt.LuaRefType
+headers:
+    gt: ../gluatypes.zig
+fields:
+    - name: value
+      type: LuaRef
