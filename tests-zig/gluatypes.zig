@@ -54,3 +54,5 @@ pub const ArrayListType = struct {
     valueNumber: std.ArrayList(zlua.Number),
     valueString: std.ArrayList([]const u8),
 };
+
+pub const EmptyType = struct {};

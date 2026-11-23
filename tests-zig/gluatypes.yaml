@@ -128,3 +128,9 @@ arrays:
     - name: valueNumber
       type: Number
       dynamic: true
+---
+# Struct with no fields.
+name: EmptyType
+iname: gt.EmptyType
+headers:
+    gt: ../gluatypes.zig

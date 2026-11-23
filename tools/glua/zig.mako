@@ -10,6 +10,9 @@ from glua.types import ArrayDef, FieldDef, TypeDef, UnionDef
 <%def name="generatePush(tp: TypeDef)">
 /// Push a value.
 pub fn push(L: *Lua, value: ${tp.iname}) !void {
+    % if not tp.allfields:
+    _ = value;
+    % endif
     const top = L.getTop();
     errdefer L.setTop(top);
 
@@ -56,6 +59,7 @@ pub fn read(L: *Lua, index: i32) !${tp.iname} {
     const absIndex = L.absIndex(index);
     if (!L.isTable(absIndex))
         return Error.TypeError;
+    % if tp.allfields:
     var value: ${tp.iname} = undefined;
 
     // Cleanup logic.
@@ -143,6 +147,9 @@ pub fn read(L: *Lua, index: i32) !${tp.iname} {
     % endfor
 
     return value;
+    % else:
+    return .{};
+    % endif
 }
 </%def>
 
@@ -150,6 +157,7 @@ pub fn read(L: *Lua, index: i32) !${tp.iname} {
 <%def name="generateFree(tp: TypeDef)">
 /// Free a value.
 pub fn free(L: *Lua, value: ${tp.iname}) void {
+    % if tp.allfields:
     % for field in tp.allfields:
         % if isinstance(field, FieldDef):
             if (comptime @typeInfo(@TypeOf(value.${field.name})) == .optional) {
@@ -172,6 +180,10 @@ pub fn free(L: *Lua, value: ${tp.iname}) void {
         % elif isinstance(field, UnionDef):
         % endif
     % endfor
+    % else:
+    _ = L;
+    _ = value;
+    % endif
 }
 </%def>
 
@@ -179,6 +191,7 @@ pub fn free(L: *Lua, value: ${tp.iname}) void {
 <%def name="generateClone(tp: TypeDef)">
 /// Clone a value.
 pub fn clone(L: *Lua, value: ${tp.iname}) !${tp.iname} {
+    % if tp.allfields:
     var copy: ${tp.iname} = undefined;
     ## No cleanup needed on error: cloning only fails on `OutOfMemory`.
     % for field in tp.allfields:
@@ -210,6 +223,11 @@ pub fn clone(L: *Lua, value: ${tp.iname}) !${tp.iname} {
         % endif
     % endfor
     return copy;
+    % else:
+    _ = L;
+    _ = value;
+    return .{};
+    % endif
 }
 </%def>
 

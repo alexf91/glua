@@ -860,3 +860,43 @@ test "push_read_ArrayTypeOpt" {
     try std.testing.expectEqual(null, read.valueNumber);
     try std.testing.expectEqual(null, read.valueString);
 }
+
+test "read_EmptyType" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = try ctx.lua.doString("return {}");
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const value = try glua.EmptyType.read(ctx.lua, -1);
+    defer glua.EmptyType.free(ctx.lua, value);
+}
+
+test "read_EmptyType_type_error" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    _ = ctx.lua.pushInteger(42);
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const value = glua.EmptyType.read(ctx.lua, -1);
+    try std.testing.expectError(Error.TypeError, value);
+}
+
+test "push_read_EmptyType" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    const value: gt.EmptyType = .{};
+    try glua.EmptyType.push(ctx.lua, value);
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+    const read = try glua.EmptyType.read(ctx.lua, -1);
+    defer glua.EmptyType.free(ctx.lua, read);
+}
+
+test "clone_EmptyType" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    const value: gt.EmptyType = .{};
+    const copy = try glua.EmptyType.clone(ctx.lua, value);
+    defer glua.EmptyType.free(ctx.lua, copy);
+}
