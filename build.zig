@@ -2,6 +2,18 @@
 
 const std = @import("std");
 
+/// The Lua dialect to build against. Tag names must match zlua's
+/// `Language` enum, since the value is forwarded to the `zlua` dependency.
+pub const Language = enum {
+    lua51,
+    lua52,
+    lua53,
+    lua54,
+    lua55,
+    luajit,
+    luau,
+};
+
 /// Options for `addGlua`.
 pub const AddGluaOptions = struct {
     /// YAML schema files describing the interface.
@@ -97,9 +109,12 @@ pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    const lang = b.option(Language, "lang", "Lua dialect to build against") orelse .lua55;
+
     const zlua_dep = b.dependency("zlua", .{
         .target = target,
         .optimize = optimize,
+        .lang = lang,
     });
 
     // Generate and format gluatypes.zig.

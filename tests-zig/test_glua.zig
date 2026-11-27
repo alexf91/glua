@@ -246,6 +246,35 @@ test "push_read_integer_array" {
     try std.testing.expectEqualSlices(zlua.Integer, &[_]zlua.Integer{ 0, 1, 2, 3 }, values);
 }
 
+test "read_array_len_metamethod" {
+    var ctx = try TestContext.setup();
+    defer ctx.teardown();
+
+    // `setmetatable` lives in the base library, which `Lua.init` does not open.
+    ctx.lua.openBase();
+
+    // A 3-element array whose `__len` metamethod reports 1. Lua 5.3+ uses
+    // `lua_len`, which honors `__len`; Luau only exposes `lua_objlen`, the raw
+    // length, which ignores it.
+    _ = try ctx.lua.doString(
+        \\local t = {10, 20, 30}
+        \\setmetatable(t, {__len = function() return 1 end})
+        \\return t
+    );
+    defer checkStackLevel(ctx.lua, ctx.lua.getTop());
+
+    const values = try glua.Integer.readArray(ctx.lua, -1);
+    defer glua.Integer.freeArray(ctx.lua, values);
+
+    if (comptime zlua.lang == .luau) {
+        try std.testing.expectEqual(3, values.len);
+        try std.testing.expectEqualSlices(zlua.Integer, &[_]zlua.Integer{ 10, 20, 30 }, values);
+    } else {
+        try std.testing.expectEqual(1, values.len);
+        try std.testing.expectEqualSlices(zlua.Integer, &[_]zlua.Integer{10}, values);
+    }
+}
+
 test "push_read_number_array" {
     var ctx = try TestContext.setup();
     defer ctx.teardown();

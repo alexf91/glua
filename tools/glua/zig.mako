@@ -324,9 +324,59 @@ fn defaultFieldValue(comptime T: type, comptime fieldName: []const u8) @FieldTyp
 
 /// Check if a stack index is valid.
 pub fn checkStackIndex(L: *Lua, index: i32) !void {
-    const absIndex = L.absIndex(index);
-    if (absIndex < 1 or absIndex > L.getTop())
+    // Validate the index directly: `lua_absindex` asserts on invalid indices
+    // in Luau.
+    const top = L.getTop();
+    const valid = if (index > 0)
+        index <= top
+    else if (index < 0)
+        -index <= top
+    else
+        false;
+    if (!valid)
         return Error.StackError;
+}
+
+/// Get the length of the table at `index` as a `usize`.
+///
+/// Luau's C API only exposes `lua_objlen`, which is the *raw* length and
+/// ignores the `__len` metamethod; Lua 5.3+ uses `lua_len`, which honors it.
+fn tableLength(L: *Lua, index: i32) !usize {
+    if (comptime zlua.lang == .luau) {
+        return L.lenRaw(index);
+    } else {
+        L.len(index);
+        const length = try L.toInteger(-1);
+        L.pop(1);
+        std.debug.assert(length >= 0);
+        return @intCast(length);
+    }
+}
+
+/// Push the value at array index `i` (1-based) of the table at `index` and
+/// return its type.
+///
+/// Luau has only `lua_rawgeti`, which ignores the `__index` metamethod; Lua
+/// 5.3+ uses `lua_geti`, which honors it.
+fn tableGet(L: *Lua, index: i32, i: usize) zlua.LuaType {
+    if (comptime zlua.lang == .luau) {
+        return L.getIndexRaw(index, @intCast(i));
+    } else {
+        return L.getIndex(index, @intCast(i));
+    }
+}
+
+/// Pop the top of the stack and set it as array index `i` (1-based) of the
+/// table at `index`.
+///
+/// Luau has only `lua_rawseti`, which ignores the `__newindex` metamethod; Lua
+/// 5.3+ uses `lua_seti`, which honors it.
+fn tableSet(L: *Lua, index: i32, i: usize) void {
+    if (comptime zlua.lang == .luau) {
+        L.setIndexRaw(index, @intCast(i));
+    } else {
+        L.setIndex(index, @intCast(i));
+    }
 }
 
 /// Read an array.
@@ -335,12 +385,9 @@ fn readArrayImpl(comptime T: type, comptime readValue: anytype, comptime freeVal
     if (L.typeOf(index) != zlua.LuaType.table)
         return Error.TypeError;
 
-    L.len(index);
-    const length = try L.toInteger(-1);
-    L.pop(1);
-    std.debug.assert(length >= 0);
+    const length = try tableLength(L, index);
 
-    const values = try L.allocator().alloc(T, @intCast(length));
+    const values = try L.allocator().alloc(T, length);
     var i: usize = 0;
     errdefer {
         for (values[0..i]) |value|
@@ -349,7 +396,7 @@ fn readArrayImpl(comptime T: type, comptime readValue: anytype, comptime freeVal
     }
 
     while (i < length) {
-        _ = L.getIndex(index, @intCast(i + 1));
+        _ = tableGet(L, index, i + 1);
         values[i] = try readValue(L, -1);
         L.pop(1);
         i += 1;
@@ -363,17 +410,14 @@ fn readArrayListImpl(comptime T: type, comptime readValue: anytype, comptime fre
     if (L.typeOf(index) != zlua.LuaType.table)
         return Error.TypeError;
 
-    L.len(index);
-    const length = try L.toInteger(-1);
-    L.pop(1);
-    std.debug.assert(length >= 0);
+    const length = try tableLength(L, index);
 
-    var values = try std.ArrayList(T).initCapacity(L.allocator(), @intCast(length));
+    var values = try std.ArrayList(T).initCapacity(L.allocator(), length);
     errdefer freeArrayListImpl(T, freeValue, L, values);
 
     var i: usize = 0;
     while (i < length) {
-        _ = L.getIndex(index, @intCast(i + 1));
+        _ = tableGet(L, index, i + 1);
         const value = readValue(L, -1) catch |err| {
             L.pop(1);
             return err;
@@ -409,7 +453,7 @@ fn pushArrayImpl(comptime T: type, comptime pushValue: anytype, L: *Lua, values:
     while (i < values.len) {
         try pushValue(L, values[i]);
         errdefer L.pop(1);
-        L.setIndex(-2, @intCast(i + 1));
+        tableSet(L, -2, i + 1);
         i += 1;
     }
 }
@@ -420,7 +464,7 @@ fn pushArrayListImpl(comptime T: type, comptime pushValue: anytype, L: *Lua, val
     for (values.items, 0..) |value, i| {
         try pushValue(L, value);
         errdefer L.pop(1);
-        L.setIndex(-2, @intCast(i + 1));
+        tableSet(L, -2, i + 1);
     }
 }
 
@@ -461,9 +505,20 @@ pub const Integer = struct {
     /// Read a value from the stack index `index`.
     pub fn read(L: *Lua, index: i32) !zlua.Integer {
         try checkStackIndex(L, index);
-        if (!L.isInteger(index))
-            return if (L.isNil(index)) Error.NilError else Error.TypeError;
-        return L.toInteger(index);
+        if (comptime zlua.lang == .luau) {
+            // Luau has no `lua_isinteger`; treat integers as integral, finite
+            // numbers.
+            if (L.typeOf(index) != zlua.LuaType.number)
+                return if (L.isNil(index)) Error.NilError else Error.TypeError;
+            const number = L.toNumber(index) catch return Error.TypeError;
+            if (!std.math.isFinite(number) or number != @trunc(number))
+                return Error.TypeError;
+            return L.toInteger(index) catch Error.TypeError;
+        } else {
+            if (!L.isInteger(index))
+                return if (L.isNil(index)) Error.NilError else Error.TypeError;
+            return L.toInteger(index);
+        }
     }
 
     /// Free a value.
@@ -587,7 +642,10 @@ pub const LuaRef = struct {
     pub fn push(L: *Lua, value: i32) !void {
         if (value == zlua.no_ref)
             return Error.RefError;
-        const valueType = L.getIndex(zlua.registry_index, value);
+        const valueType = if (comptime zlua.lang == .luau)
+            L.getIndexRaw(zlua.registry_index, value)
+        else
+            L.getIndex(zlua.registry_index, value);
         if (valueType == zlua.LuaType.nil and value != zlua.ref_nil) {
             L.pop(1);
             return Error.RefError;
@@ -598,19 +656,37 @@ pub const LuaRef = struct {
     /// reference to it.
     pub fn read(L: *Lua, index: i32) !i32 {
         try checkStackIndex(L, index);
-        L.pushValue(index);
-        return L.ref(zlua.registry_index);
+        if (comptime zlua.lang == .luau) {
+            // Luau's `lua_ref` references the value at `index` in place,
+            // without consuming it.
+            return L.ref(index);
+        } else {
+            L.pushValue(index);
+            return L.ref(zlua.registry_index);
+        }
     }
 
     /// Free a value.
     pub fn free(L: *Lua, value: i32) void {
-        L.unref(zlua.registry_index, value);
+        if (comptime zlua.lang == .luau) {
+            L.unref(value);
+        } else {
+            L.unref(zlua.registry_index, value);
+        }
     }
 
     /// Clone a reference by creating a new reference to the same value.
     pub fn clone(L: *Lua, value: i32) !i32 {
         try push(L, value);
-        return L.ref(zlua.registry_index);
+        if (comptime zlua.lang == .luau) {
+            // Luau's `lua_ref` does not pop the value; remove the copy
+            // `push` left on the stack.
+            const result = L.ref(-1);
+            L.pop(1);
+            return result;
+        } else {
+            return L.ref(zlua.registry_index);
+        }
     }
 
     ${generateReadArray("i32")}

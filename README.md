@@ -154,6 +154,37 @@ only kept in the build cache, which the language server cannot index — so
 `glua.Foo` and friends will not autocomplete. Set `output` to a path (relative
 to the build root) and add it to `.gitignore` to get autocomplete.
 
+### Lua dialects
+
+The generated code adapts to the Lua dialect that `zlua` is built against, so
+no generator flags are needed — just pass the language to the `zlua`
+dependency and the glue code uses `zlua.lang` to emit the right calls:
+
+```zig
+const zlua_dep = b.dependency("zlua", .{
+    .target = target,
+    .optimize = optimize,
+    .lang = .luau,
+});
+```
+
+`lua53`, `lua54`, `lua55`, and `luau` are supported. The project's own test
+suite selects the dialect with `-Dlang=...` (for example `zig build test -Dlang=luau`).
+
+Luau is supported with a few semantic differences driven by its C API:
+
+- `lua_Integer` is a 32-bit `int`, so `glua.Integer` holds narrower values.
+- Luau has no `lua_isinteger`, so `glua.Integer.read` accepts integral numbers
+  (for example `42.0`) rather than only values the VM stores as integers.
+- `LuaRef` uses Luau's `lua_ref`/`lua_unref` (no registry-index argument), and
+  its sentinels are `-1` (`no_ref`) and `0` (`ref_nil`) instead of `-2`/`-1`.
+- Array length and element access is *raw* under Luau: `lua_objlen`,
+  `lua_rawgeti`, and `lua_rawseti` ignore the `__len`, `__index`, and
+  `__newindex` metamethods, whereas Lua 5.3+ honors them (`lua_len`,
+  `lua_geti`, `lua_seti`). Luau's C API exposes no metamethod-respecting
+  equivalents, so this difference cannot be avoided. It only matters for
+  array tables that carry a metatable.
+
 ### Using the generated code
 
 The generated module provides one namespace per type with `read`, `push`,
