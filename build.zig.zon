@@ -1,6 +1,6 @@
 .{
     .name = .glua,
-    .version = "0.0.1",
+    .version = "0.6.0",
     .dependencies = .{
         .zlua = .{
             .url = "git+https://github.com/natecraddock/ziglua#8b2c14e0f9f89a9407dd7dd91752c7d8fd03cb62",

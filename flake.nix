@@ -44,7 +44,7 @@
         {
           default = pkgs.stdenv.mkDerivation {
             pname = "glua";
-            version = "0.5.0";
+            version = "0.6.0";
             src = ./.;
             inherit nativeBuildInputs propagatedBuildInputs;
           };
